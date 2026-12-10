@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+app/node_modules/
+bot/node_modules/
+backend/.venv/
+__pycache__/
+*.py[cod]
+
+# Next.js
+app/.next/
+
+# Django
+backend/db.sqlite3
+backend/staticfiles/
+
+# Environment files
+.env
+.env.local
+.env.production
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo

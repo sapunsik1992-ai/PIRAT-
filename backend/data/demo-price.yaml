@@ -1,0 +1,87 @@
+shop: Демо-магазин
+categories:
+  - id: 1
+    name: Подписки
+  - id: 2
+    name: Цифровые наборы
+goods:
+  - id: claude-pro
+    name: Claude Pro
+    category: 1
+    model: Подписка
+    price: 1990
+    price_rrc: 1990
+    quantity: 5
+    purchase_options:
+      - code: ready-account
+        label: Готовый аккаунт Claude Pro на 1 месяц
+        fulfillment_type: new_account
+    parameters:
+      описание: Готовый аккаунт Claude Pro с подпиской на 1 месяц.
+      отметка: Готовый аккаунт
+      недоступные варианты: Продление на аккаунте клиента и подарочный ключ пока недоступны.
+      преимущество 1: Готовый аккаунт Claude Pro
+      преимущество 2: Подписка на 1 месяц
+  - id: claude-max
+    name: Claude Max 5x
+    category: 1
+    model: Подписка на 1 месяц
+    price: 11000
+    price_rrc: 11000
+    quantity: 5
+    purchase_options:
+      - code: ready-account
+        label: Готовый аккаунт Claude Max 5x на 1 месяц
+        fulfillment_type: new_account
+      - code: self-service-renewal
+        label: Продление Claude Max 5x на своём аккаунте с истёкшей подпиской
+        fulfillment_type: manual_renewal
+    parameters:
+      описание: Claude Max 5x на 1 месяц — готовый аккаунт или продление на своём аккаунте по инструкциям продавца.
+      отметка: Claude Max 5x
+      недоступные варианты: Подарочный код (ключ) пока недоступен.
+      информация о продлении: Для существующего аккаунта с истёкшей подпиской. Покупатель самостоятельно входит и выполняет действия по инструкциям продавца; не отправляйте пароль или коды входа в чат.
+      преимущество 1: Подписка Claude Max 5x на 1 месяц
+      преимущество 2: Продление выполняется покупателем по инструкциям в чате
+  - id: gpt-plus
+    name: ChatGPT Plus
+    category: 1
+    model: Подписка
+    price: 1490
+    price_rrc: 1490
+    quantity: 0
+    coming_soon: true
+    parameters:
+      описание: Подписка на GPT Plus для комфортной работы с AI, генерации задач и автоматизации.
+      отметка: Скоро в наличии
+      преимущество 1: Рабочий аккаунт
+      преимущество 2: Поддержка быстрого входа
+      преимущество 3: Подходит для работы
+  - id: midjourney-rapid
+    name: Midjourney / Image Pack
+    category: 2
+    model: Цифровой набор
+    price: 2990
+    price_rrc: 2990
+    quantity: 0
+    coming_soon: true
+    parameters:
+      описание: Готовый доступ к инструментам генерации изображений и AI-ассистента для креативных задач.
+      отметка: Скоро в наличии
+      преимущество 1: Готовые данные доступа
+      преимущество 2: Оптимально для дизайна
+      преимущество 3: Быстрая выдача
+  - id: copilot-team
+    name: AI Team Pack
+    category: 2
+    model: Цифровой набор
+    price: 2490
+    price_rrc: 2490
+    quantity: 0
+    coming_soon: true
+    parameters:
+      описание: Командный набор для работы с AI-инструментами в бизнес-задачах и коммерческих процессах.
+      отметка: Скоро в наличии
+      преимущество 1: Подходит для команды
+      преимущество 2: Пакет доступов
+      преимущество 3: Быстрая настройка

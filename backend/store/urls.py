@@ -1,0 +1,71 @@
+from django.urls import path
+
+from .views import (
+    BasketItemView,
+    BasketView,
+    ConfirmEmailView,
+    ConfirmOrderView,
+    ContactDetailView,
+    ContactListView,
+    CurrentUserView,
+    LoginView,
+    OrderDetailView,
+    OrderListView,
+    OrderMessagesView,
+    OrderStateView,
+    PasswordResetConfirmView,
+    PasswordResetRequestView,
+    ProductDetailView,
+    ProductListView,
+    RegisterView,
+    SupplierImportView,
+    SupplierOrderListView,
+    SupplierStatusView,
+    VerifyOrderCodeView,
+)
+
+
+urlpatterns = [
+    path("auth/register/", RegisterView.as_view(), name="register"),
+    path("auth/confirm/", ConfirmEmailView.as_view(), name="confirm-email"),
+    path("auth/login/", LoginView.as_view(), name="login"),
+    path("auth/me/", CurrentUserView.as_view(), name="current-user"),
+    path("auth/password-reset/", PasswordResetRequestView.as_view(), name="password-reset"),
+    path(
+        "auth/password-reset/confirm/",
+        PasswordResetConfirmView.as_view(),
+        name="password-reset-confirm",
+    ),
+    path("products/", ProductListView.as_view(), name="products"),
+    path("products/<int:pk>/", ProductDetailView.as_view(), name="product-detail"),
+    path("basket/", BasketView.as_view(), name="basket"),
+    path("basket/items/", BasketItemView.as_view(), name="basket-add"),
+    path(
+        "basket/items/<int:item_id>/",
+        BasketItemView.as_view(),
+        name="basket-item",
+    ),
+    path("contacts/", ContactListView.as_view(), name="contacts"),
+    path("contacts/<int:pk>/", ContactDetailView.as_view(), name="contact-detail"),
+    path("orders/confirm/", ConfirmOrderView.as_view(), name="confirm-order"),
+    path("orders/", OrderListView.as_view(), name="orders"),
+    path("orders/<int:pk>/", OrderDetailView.as_view(), name="order-detail"),
+    path(
+        "orders/<int:order_id>/shops/<int:shop_id>/messages/",
+        OrderMessagesView.as_view(),
+        name="order-messages",
+    ),
+    path(
+        "orders/<int:order_id>/shops/<int:shop_id>/verify-code/",
+        VerifyOrderCodeView.as_view(),
+        name="verify-order-code",
+    ),
+    path(
+        "orders/<int:order_id>/state/",
+        OrderStateView.as_view(),
+        name="order-state",
+    ),
+    path("supplier/status/", SupplierStatusView.as_view(), name="supplier-status"),
+    path("supplier/import/", SupplierImportView.as_view(), name="supplier-import"),
+    path("supplier/orders/", SupplierOrderListView.as_view(), name="supplier-orders"),
+]
