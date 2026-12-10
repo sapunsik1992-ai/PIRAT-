@@ -214,7 +214,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               className={authInputClassName}
               name="password"
               type="password"
-              minLength={8}
+              minLength={isRegister ? 8 : undefined}
               autoComplete={isRegister ? "new-password" : "current-password"}
               required
             />

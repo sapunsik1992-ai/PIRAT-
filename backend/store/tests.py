@@ -1,4 +1,4 @@
-from io import StringIO
+from io import BytesIO, StringIO, TextIOWrapper
 
 from django.conf import settings
 from django.core.management import call_command
@@ -137,6 +137,24 @@ class StoreApiTests(TestCase):
             ]
         )
         self.assertIn("Для продолжения используйте ключ: test-key-123", output.getvalue())
+
+    def test_development_email_backend_handles_windows_console_encoding(self):
+        output = BytesIO()
+        stream = TextIOWrapper(output, encoding="cp1251")
+        backend = ReadableConsoleEmailBackend(stream=stream)
+        backend.send_messages(
+            [
+                EmailMessage(
+                    subject="Заказ принят",
+                    body="Сумма: 1 990 ₽ × 1",
+                    to=["buyer@example.com"],
+                )
+            ]
+        )
+        rendered = output.getvalue().decode("cp1251")
+        self.assertIn("Заказ принят", rendered)
+        self.assertIn(r"\u20bd", rendered)
+        self.assertIn(r"\xd7", rendered)
 
     def test_password_reset_changes_password_and_revokes_old_token(self):
         requested = self.client.post(

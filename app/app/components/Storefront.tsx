@@ -305,7 +305,16 @@ export function Storefront({ mode = "catalog" }: { mode?: "catalog" | "cart" | "
         },
         body: JSON.stringify({}),
       });
-      const payload: unknown = await response.json();
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        throw new Error(
+          response.ok
+            ? "Сервер вернул ответ на создание заказа в неверном формате."
+            : `Не удалось создать заказ (HTTP ${response.status}).`,
+        );
+      }
 
       if (!response.ok) {
         const detail =
