@@ -1,15 +1,39 @@
 @import "tailwindcss";
 
 :root {
-  --background: #020817;
-  --foreground: #e2e8f0;
+  --background: #050b18;
+  --foreground: #e8f1ff;
+  --surface: #0c1528;
+  --surface-raised: #14213a;
+  --accent: #06b6d4;
+  --accent-bright: #22d3ee;
+  --muted: #9aacc5;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: "Segoe UI", Arial, sans-serif;
+  --font-mono: "Cascadia Code", Consolas, monospace;
+}
+
+@theme {
+  --color-slate-950: #050b18;
+  --color-slate-900: #0c1528;
+  --color-slate-800: #14213a;
+  --color-slate-700: #263756;
+  --color-slate-500: #71819b;
+  --color-slate-400: #9aacc5;
+  --color-slate-300: #bfcee2;
+  --color-slate-200: #d7e3f3;
+  --color-slate-100: #edf4ff;
+  --color-cyan-950: #08283a;
+  --color-cyan-500: #06b6d4;
+  --color-cyan-400: #22d3ee;
+  --color-cyan-300: #67e8f9;
+  --color-cyan-200: #a5f3fc;
+  --color-cyan-100: #cffafe;
+  --color-violet-400: #a78bfa;
 }
 
 html {
@@ -17,13 +41,26 @@ html {
 }
 
 body {
+  position: relative;
+  isolation: isolate;
   margin: 0;
   min-height: 100vh;
-  background:
-    radial-gradient(circle at top, rgba(34, 211, 238, 0.14), transparent 30%),
-    linear-gradient(180deg, #020817 0%, #020817 100%);
+  background: #050b18;
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+
+body::before {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  background-image:
+    linear-gradient(135deg, rgba(3, 8, 22, 0.9), rgba(4, 12, 30, 0.94)),
+    url("/assets/circuit-motion.gif");
+  background-position: center;
+  background-size: cover;
+  content: "";
+  pointer-events: none;
 }
 
 * {
@@ -34,8 +71,164 @@ a {
   text-decoration: none;
 }
 
+.site-header {
+  isolation: isolate;
+  background-color: rgba(5, 11, 24, 0.78);
+}
+
+.site-header::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background-image:
+    linear-gradient(90deg, rgba(5, 11, 24, 0.78), rgba(7, 18, 40, 0.82)),
+    url("/assets/ai-portal.gif");
+  background-position: center;
+  background-size: cover;
+  content: "";
+  pointer-events: none;
+}
+
 button,
 input,
 textarea {
   font: inherit;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+
+::selection {
+  color: #17120d;
+  background: #d99766;
+}
+
+.store-hero {
+  background:
+    radial-gradient(ellipse at 82% 18%, rgba(8, 145, 178, 0.15), transparent 38%),
+    linear-gradient(115deg, rgba(5, 11, 24, 0.95), rgba(7, 18, 40, 0.86));
+}
+
+.store-hero::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background-image: url("/assets/circuit-motion.gif");
+  background-position: center;
+  background-size: cover;
+  content: "";
+  opacity: 0.18;
+  mix-blend-mode: screen;
+  mask-image: linear-gradient(90deg, transparent 4%, #000 48%, #000 100%);
+}
+
+.store-hero__art {
+  position: absolute;
+  top: 50%;
+  right: 2%;
+  width: min(39vw, 430px);
+  aspect-ratio: 1;
+  transform: translateY(-50%);
+  opacity: 0.48;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  mask-image: radial-gradient(ellipse, #000 42%, transparent 76%);
+}
+
+.store-hero__content {
+  max-width: 68%;
+}
+
+.cart-summary {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background-color: #0c1528;
+  background-image:
+    linear-gradient(115deg, rgba(12, 21, 40, 0.98) 18%, rgba(12, 21, 40, 0.82) 100%),
+    url("/assets/cart-illustration.png");
+  background-position: center, right bottom;
+  background-repeat: no-repeat;
+  background-size: cover, 190px auto;
+}
+
+.cart-empty-art::after {
+  position: absolute;
+  inset: 45% 0 0;
+  background: linear-gradient(180deg, transparent, rgba(2, 8, 23, 0.38));
+  content: "";
+}
+
+.support-card__image img {
+  transition: transform 350ms ease;
+}
+
+.support-card:hover .support-card__image img {
+  transform: scale(1.04);
+}
+
+.chat-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background-color: #0c1528;
+  background-image:
+    linear-gradient(90deg, rgba(5, 11, 24, 0.94), rgba(7, 18, 40, 0.58)),
+    url("/assets/ai-support.jpg");
+  background-position: center, center 44%;
+  background-size: cover;
+}
+
+@media (max-width: 640px) {
+  .store-hero {
+    background-position: center;
+  }
+
+  .store-hero__content {
+    max-width: 100%;
+  }
+
+  .store-hero__art {
+    top: 8%;
+    right: -13%;
+    width: 75vw;
+    transform: none;
+    opacity: 0.05;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 900px) {
+  .store-hero__art {
+    right: -14%;
+    width: 58vw;
+    opacity: 0.06;
+  }
+
+  .store-hero__content {
+    max-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::before {
+    background-image: linear-gradient(135deg, #050b18, #071228);
+  }
+
+  .site-header::before {
+    background-image: linear-gradient(90deg, #050b18, #071228);
+  }
+
+  .store-hero::before {
+    background-image: none;
+  }
+
+  .support-card__image img {
+    transition: none;
+  }
 }

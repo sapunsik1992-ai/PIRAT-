@@ -91,6 +91,9 @@ def import_price_list(shop, uploaded_file):
         raise PriceListError("Не удалось прочитать YAML-файл прайса.") from exc
     if not isinstance(data, dict):
         raise PriceListError("Корень YAML-файла должен быть объектом.")
+    if data.get("shop") is not None and not isinstance(data["shop"], str):
+        raise PriceListError("Поле shop должно содержать название магазина.")
+    # В API магазин связан с аккаунтом поставщика, а не выбирается из файла.
     if not isinstance(data.get("categories"), list) or not isinstance(
         data.get("goods"), list
     ):

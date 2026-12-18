@@ -1,5 +1,9 @@
+import json
 import secrets
 from collections import defaultdict
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from django.contrib.auth import authenticate
 from django.contrib.auth.hashers import check_password, make_password
@@ -87,6 +91,8 @@ class RegisterView(generics.CreateAPIView):
             None,
             [user.email],
         )
+        if request.path.startswith("/api/v1/"):
+            return Response({"Status": True}, status=status.HTTP_201_CREATED)
         return Response(
             {"detail": "Проверьте почту и подтвердите регистрацию."},
             status=status.HTTP_201_CREATED,
@@ -97,10 +103,14 @@ class ConfirmEmailView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        key = request.data.get("key")
+        email = request.data.get("email")
+        key = request.data.get("token") or request.data.get("key")
         if not isinstance(key, str) or not key:
             return Response({"key": "Обязательное поле."}, status=400)
-        confirmation = get_object_or_404(EmailConfirmation, key=key)
+        confirmations = EmailConfirmation.objects.filter(key=key)
+        if email:
+            confirmations = confirmations.filter(user__email=email)
+        confirmation = get_object_or_404(confirmations)
         if confirmation.is_expired:
             confirmation.delete()
             return Response({"detail": "Срок действия ссылки истёк."}, status=400)
@@ -108,6 +118,8 @@ class ConfirmEmailView(APIView):
         user.is_active = True
         user.save(update_fields=["is_active"])
         confirmation.delete()
+        if request.path.startswith("/api/v1/"):
+            return Response({"Status": True})
         token, _ = Token.objects.get_or_create(user=user)
         return Response({"token": token.key})
 
@@ -124,7 +136,103 @@ class LoginView(APIView):
         if user is None:
             return Response({"detail": "Неверные учётные данные."}, status=400)
         token, _ = Token.objects.get_or_create(user=user)
+        if request.path.startswith("/api/v1/"):
+            return Response({"Status": True, "Token": token.key})
         return Response({"token": token.key})
+
+
+class LegacyUserDetailsView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        return Response(
+            {
+                "id": user.pk,
+                "first_name": user.first_name,
+                "last_name": user.last_name,
+                "email": user.email,
+                "company": user.company,
+                "position": user.position,
+                "contacts": ContactSerializer(
+                    user.contacts.all(), many=True
+                ).data,
+            }
+        )
+
+    def post(self, request):
+        allowed_fields = {"first_name", "last_name", "email", "company", "position"}
+        for field in allowed_fields & request.data.keys():
+            setattr(request.user, field, request.data[field])
+        password = request.data.get("password")
+        if password:
+            from django.contrib.auth.password_validation import validate_password
+
+            validate_password(password, user=request.user)
+            request.user.set_password(password)
+        request.user.save()
+        return Response({"Status": True})
+
+
+class LegacyCategoryListView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        from .models import Category
+
+        return Response(
+            [{"id": row.pk, "name": row.name} for row in Category.objects.order_by("name")]
+        )
+
+
+class LegacyShopListView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        return Response(
+            [
+                {"id": row.pk, "name": row.name, "state": row.accepts_orders}
+                for row in Shop.objects.order_by("name")
+            ]
+        )
+
+
+class LegacyContactView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        contacts = Contact.objects.filter(user=request.user).order_by("pk")
+        return Response(ContactSerializer(contacts, many=True).data)
+
+    def post(self, request):
+        contact_data = request.data.copy()
+        contact_data.setdefault("first_name", "")
+        contact_data.setdefault("last_name", "")
+        serializer = ContactSerializer(data=contact_data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(user=request.user)
+        return Response({"Status": True}, status=status.HTTP_201_CREATED)
+
+    def put(self, request):
+        contact_id = request.data.get("id")
+        contact = get_object_or_404(Contact, pk=contact_id, user=request.user)
+        serializer = ContactSerializer(contact, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response({"Status": True})
+
+    def delete(self, request):
+        supplied_ids = request.data.get("items", request.data.get("id", ""))
+        if isinstance(supplied_ids, str):
+            ids = [part.strip() for part in supplied_ids.split(",") if part.strip()]
+        elif isinstance(supplied_ids, list):
+            ids = supplied_ids
+        else:
+            ids = []
+        deleted_count, _ = Contact.objects.filter(
+            user=request.user, pk__in=ids
+        ).delete()
+        return Response({"Status": True, "Удалено объектов": deleted_count})
 
 
 class CurrentUserView(APIView):
@@ -337,7 +445,16 @@ class ConfirmOrderView(APIView):
     def post(self, request):
         serializer = ConfirmOrderSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        contact_id = serializer.validated_data.get("contact_id")
+        legacy_basket_id = serializer.validated_data.get("id")
+        contact_id = serializer.validated_data.get(
+            "contact_id", serializer.validated_data.get("contact")
+        )
+        if legacy_basket_id is not None:
+            basket_id = Order.objects.filter(
+                user=request.user, state=Order.State.BASKET
+            ).values_list("pk", flat=True).first()
+            if basket_id != legacy_basket_id:
+                return Response({"detail": "Корзина не найдена."}, status=404)
         contact = (
             get_object_or_404(Contact, pk=contact_id, user=request.user)
             if contact_id is not None
@@ -391,6 +508,7 @@ class ConfirmOrderView(APIView):
                     status=409,
                 )
         for item in items:
+            # Блокируем предложение до проверки остатка и уменьшаем его в одной транзакции.
             offer = ProductInfo.objects.select_for_update().get(pk=item.product_info_id)
             if not offer.shop.accepts_orders:
                 return Response(
@@ -509,6 +627,109 @@ class OrderListView(generics.ListAPIView):
                 "items__product_info__parameters__parameter",
             )
         )
+
+
+class LegacyOrderView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        orders = Order.objects.filter(user=request.user).exclude(
+            state=Order.State.BASKET
+        ).select_related("contact").prefetch_related(
+            "items__product_info__product__category",
+            "items__product_info__shop",
+            "items__product_info__parameters__parameter",
+        )
+        return Response(OrderSerializer(orders, many=True).data)
+
+    def post(self, request):
+        return ConfirmOrderView().post(request)
+
+
+class LegacyBasketView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        basket = _basket_for(request.user)
+        return Response([OrderSerializer(basket).data])
+
+    def post(self, request):
+        rows = self._items(request.data.get("items"))
+        if rows is None:
+            return Response({"Status": False, "Errors": "Неверный формат items."}, status=400)
+        basket = _basket_for(request.user)
+        for row in rows:
+            product_info_id = row.get("product_info_id", row.get("product_info", row.get("id")))
+            item_data = {
+                "product_info_id": product_info_id,
+                "quantity": row.get("quantity", 1),
+            }
+            option_code = row.get("purchase_option_code")
+            if option_code:
+                item_data["purchase_option_code"] = option_code
+            serializer = BasketItemSerializer(data=item_data)
+            serializer.is_valid(raise_exception=True)
+            values = serializer.validated_data
+            offer = get_object_or_404(ProductInfo.objects.select_related("shop"), pk=values["product_info_id"])
+            if not offer.shop.accepts_orders or offer.coming_soon:
+                return Response({"Status": False, "Errors": "Товар сейчас недоступен."}, status=409)
+            option_code = values.get("purchase_option_code", "")
+            option = _configured_purchase_option(offer, option_code) if option_code else None
+            if (offer.purchase_options and option is None) or (not offer.purchase_options and option_code):
+                return Response({"Status": False, "Errors": "Выбранный вариант недоступен."}, status=400)
+            item, created = OrderItem.objects.get_or_create(
+                order=basket,
+                product_info=offer,
+                purchase_option_code=option_code,
+                defaults={
+                    "quantity": values["quantity"],
+                    "purchase_option_label": option["label"] if option else "",
+                    "fulfillment_type": option["fulfillment_type"] if option else "",
+                },
+            )
+            if not created:
+                item.quantity += values["quantity"]
+                item.save(update_fields=["quantity"])
+        return Response({"Status": True, "basket": OrderSerializer(basket).data})
+
+    def put(self, request):
+        rows = self._items(request.data.get("items"))
+        if rows is None:
+            return Response({"Status": False, "Errors": "Неверный формат items."}, status=400)
+        basket = _basket_for(request.user)
+        for row in rows:
+            item_id = row.get("id")
+            serializer = BasketQuantitySerializer(data={"quantity": row.get("quantity")})
+            serializer.is_valid(raise_exception=True)
+            item = get_object_or_404(OrderItem, pk=item_id, order=basket)
+            if item.product_info.coming_soon:
+                return Response({"Status": False, "Errors": "Товар сейчас недоступен."}, status=409)
+            item.quantity = serializer.validated_data["quantity"]
+            item.save(update_fields=["quantity"])
+        return Response({"Status": True, "basket": OrderSerializer(basket).data})
+
+    def delete(self, request):
+        values = request.data.get("items", "")
+        if isinstance(values, str):
+            item_ids = [value.strip() for value in values.split(",") if value.strip()]
+        elif isinstance(values, list):
+            item_ids = values
+        else:
+            item_ids = []
+        basket = _basket_for(request.user)
+        deleted_count, _ = OrderItem.objects.filter(order=basket, pk__in=item_ids).delete()
+        return Response({"Status": True, "Удалено объектов": deleted_count})
+
+    @staticmethod
+    def _items(value):
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError:
+                return None
+        if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
+            return None
+        return value
 
 
 class OrderDetailView(generics.RetrieveAPIView):
@@ -678,6 +899,25 @@ class SupplierStatusView(APIView):
         return Response({"accepts_orders": shop.accepts_orders})
 
 
+class LegacySupplierStatusView(SupplierStatusView):
+    def post(self, request):
+        shop = self._shop(request.user)
+        if shop is None:
+            return Response({"detail": "Профиль поставщика не найден."}, status=403)
+        value = request.data.get("state")
+        if isinstance(value, bool):
+            accepts_orders = value
+        elif isinstance(value, str) and value.lower() in {"true", "1", "on", "yes"}:
+            accepts_orders = True
+        elif isinstance(value, str) and value.lower() in {"false", "0", "off", "no"}:
+            accepts_orders = False
+        else:
+            return Response({"detail": "Передайте state как true или false."}, status=400)
+        shop.accepts_orders = accepts_orders
+        shop.save(update_fields=["accepts_orders"])
+        return Response({"Status": True})
+
+
 class SupplierImportView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
@@ -688,14 +928,48 @@ class SupplierImportView(APIView):
         if shop is None:
             return Response({"detail": "Профиль поставщика не найден."}, status=403)
         uploaded_file = request.FILES.get("file")
+        if uploaded_file is None and request.data.get("url"):
+            try:
+                uploaded_file = self._download_price_list(request.data["url"])
+            except ValueError as exc:
+                return Response({"detail": str(exc)}, status=400)
         if uploaded_file is None:
-            return Response({"file": "Загрузите YAML-файл прайса."}, status=400)
+            return Response(
+                {"file": "Загрузите YAML-файл прайса или передайте допустимый URL."},
+                status=400,
+            )
         try:
             with transaction.atomic():
                 import_price_list(shop, uploaded_file)
         except PriceListError as exc:
             return Response({"detail": str(exc)}, status=400)
         return Response({"detail": "Прайс успешно обновлён."})
+
+    @staticmethod
+    def _download_price_list(url):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or parsed.hostname not in {
+            "raw.githubusercontent.com",
+            "github.com",
+        }:
+            raise ValueError("Для URL-импорта используйте HTTPS-ссылку на GitHub.")
+
+        class NoRedirect(HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, new_url):
+                return None
+
+        opener = build_opener(NoRedirect)
+        request = Request(url, headers={"User-Agent": "Pirat-Diploma-Importer/1.0"})
+        try:
+            with opener.open(request, timeout=10) as response:
+                content = response.read(1_000_001)
+        except (HTTPError, URLError, TimeoutError) as exc:
+            raise ValueError("Не удалось получить прайс по указанной ссылке.") from exc
+        if len(content) > 1_000_000:
+            raise ValueError("Файл прайса не должен превышать 1 МБ.")
+        return SimpleUploadedFile("price.yaml", content, content_type="text/yaml")
 
 
 class SupplierOrderListView(APIView):

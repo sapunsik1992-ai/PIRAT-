@@ -129,15 +129,35 @@ export function parseProduct(value: unknown): Product {
 }
 
 export async function fetchProducts(): Promise<Product[]> {
-  const response = await fetch("/api/backend/products/", { cache: "no-store" });
-  if (!response.ok) {
-    throw new Error(`Не удалось загрузить каталог (HTTP ${response.status}).`);
+  const retryDelays = [500, 1000];
+
+  for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+    let response: Response;
+    try {
+      response = await fetch("/api/backend/products/", { cache: "no-store" });
+    } catch (error) {
+      if (attempt === retryDelays.length) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+      continue;
+    }
+
+    if (!response.ok) {
+      if (response.status < 500 || attempt === retryDelays.length) {
+        throw new Error(`Не удалось загрузить каталог (HTTP ${response.status}).`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+      continue;
+    }
+
+    const payload: unknown = await response.json();
+    if (!isRecord(payload) || !Array.isArray(payload.results)) {
+      throw new Error("Сервер вернул каталог с неверным форматом.");
+    }
+
+    return payload.results.map(parseProduct);
   }
 
-  const payload: unknown = await response.json();
-  if (!isRecord(payload) || !Array.isArray(payload.results)) {
-    throw new Error("Сервер вернул каталог с неверным форматом.");
-  }
-
-  return payload.results.map(parseProduct);
+  throw new Error("Не удалось загрузить каталог.");
 }

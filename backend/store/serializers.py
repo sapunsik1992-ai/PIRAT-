@@ -20,7 +20,14 @@ class RegistrationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ["email", "password", "first_name", "last_name"]
+        fields = [
+            "email",
+            "password",
+            "first_name",
+            "last_name",
+            "company",
+            "position",
+        ]
 
     def validate_password(self, value):
         try:
@@ -142,6 +149,8 @@ class BasketQuantitySerializer(serializers.Serializer):
 
 class ConfirmOrderSerializer(serializers.Serializer):
     contact_id = serializers.IntegerField(min_value=1, required=False)
+    contact = serializers.IntegerField(min_value=1, required=False)
+    id = serializers.IntegerField(min_value=1, required=False)
 
 
 class OrderStateSerializer(serializers.Serializer):

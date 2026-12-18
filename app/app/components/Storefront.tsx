@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import {
   type FormEvent,
   useEffect,
@@ -86,6 +87,40 @@ const formatPrice = (value: number) =>
     currency: "RUB",
     maximumFractionDigits: 0,
   }).format(value);
+
+function ProductArtwork({ product }: { product: Product }) {
+  const name = product.name.toLocaleLowerCase("ru");
+  const artwork = name.includes("claude max")
+    ? { src: "/assets/claude-max.webp", animated: false }
+    : name.includes("claude pro")
+      ? { src: "/assets/claude-pro-banner.png", animated: false }
+      : name.includes("midjourney")
+        ? { src: "/assets/midjourney.webp", animated: false }
+        : name.includes("team pack")
+          ? { src: "/assets/ai-team-pack.gif", animated: true }
+          : null;
+
+  if (!artwork) {
+    return null;
+  }
+
+  return (
+    <div className="relative -mx-5 -mt-5 mb-5 aspect-[16/9] overflow-hidden rounded-t-3xl bg-slate-800">
+      <Image
+        src={artwork.src}
+        alt={`Иллюстрация товара «${product.name}»`}
+        fill
+        unoptimized={artwork.animated}
+        sizes="(max-width: 768px) 100vw, (max-width: 1280px) 50vw, 25vw"
+        className="object-cover transition-transform duration-500 group-hover:scale-105"
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-gradient-to-t from-slate-900/70 via-transparent to-transparent"
+      />
+    </div>
+  );
+}
 
 export function Storefront({ mode = "catalog" }: { mode?: "catalog" | "cart" | "checkout" }) {
   const cartSnapshot = useSyncExternalStore(
@@ -353,10 +388,20 @@ export function Storefront({ mode = "catalog" }: { mode?: "catalog" | "cart" | "
 
   if (mode === "catalog") {
     return (
-      <div className="flex-1 bg-slate-950 text-white">
+      <div className="flex-1 bg-transparent text-white">
         <main className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-          <section className="rounded-3xl border border-cyan-500/20 bg-gradient-to-br from-slate-900 via-slate-900 to-cyan-950/60 p-8">
-            <div>
+          <section className="store-hero relative isolate overflow-hidden rounded-3xl border border-cyan-500/20 p-8 sm:p-10">
+            <div aria-hidden="true" className="store-hero__art">
+              <Image
+                src="/assets/pirate-mark.jpeg"
+                alt=""
+                fill
+                preload
+                sizes="(max-width: 640px) 65vw, 38vw"
+                className="object-contain"
+              />
+            </div>
+            <div className="store-hero__content relative z-10">
               <p className="mb-4 inline-flex rounded-full border border-cyan-400/40 bg-cyan-500/10 px-3 py-1 text-xs font-medium uppercase tracking-[0.2em] text-cyan-300">
                 Магазин цифровых товаров
               </p>
@@ -410,7 +455,8 @@ export function Storefront({ mode = "catalog" }: { mode?: "catalog" | "cart" | "
             ) : (
               <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
                 {products.map((product) => (
-                  <article key={product.id} className="rounded-3xl border border-white/10 bg-slate-900 p-5 shadow-xl shadow-slate-950/40">
+                  <article key={product.id} className="group rounded-3xl border border-white/10 bg-slate-900 p-5 shadow-xl shadow-slate-950/40">
+                    <ProductArtwork product={product} />
                     <div className="mb-4 flex items-center justify-between">
                       <span className="rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.18em] text-cyan-300">
                         {product.comingSoon ? "Скоро в наличии" : product.badge}
@@ -534,7 +580,18 @@ export function Storefront({ mode = "catalog" }: { mode?: "catalog" | "cart" | "
                   text: "Telegram и email поддержки будут добавлены позже.",
                 },
               ].map((item) => (
-                <div key={item.title} className="rounded-2xl border border-white/10 bg-slate-900 p-5">
+                <div key={item.title} className="support-card rounded-2xl border border-white/10 bg-slate-900 p-5">
+                  {item.title === "Поддержка" ? (
+                    <div className="support-card__image relative mb-4 h-32 overflow-hidden rounded-xl border border-cyan-400/15">
+                      <Image
+                        src="/assets/ai-brain.webp"
+                        alt=""
+                        fill
+                        sizes="(max-width: 640px) 100vw, 25vw"
+                        className="object-cover"
+                      />
+                    </div>
+                  ) : null}
                   <p className="text-lg font-semibold text-white">{item.title}</p>
                   <p className="mt-2 text-sm text-slate-300">{item.text}</p>
                   {item.title === "Поддержка" ? (
@@ -581,7 +638,17 @@ export function Storefront({ mode = "catalog" }: { mode?: "catalog" | "cart" | "
               Загружаем корзину...
             </p>
           ) : authToken && basketError ? null : cart.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-white/15 bg-slate-900 p-10 text-center">
+            <div className="rounded-2xl border border-dashed border-white/15 bg-slate-900 p-6 text-center sm:p-10">
+              <div className="cart-empty-art relative mx-auto mb-6 h-44 w-full max-w-md overflow-hidden rounded-2xl border border-violet-400/20">
+                <Image
+                  src="/assets/cart-illustration.png"
+                  alt=""
+                  fill
+                  loading="eager"
+                  sizes="(max-width: 640px) 90vw, 448px"
+                  className="object-cover"
+                />
+              </div>
               <p className="text-lg text-slate-200">Корзина пока пустая</p>
               <p className="mt-2 text-slate-400">Добавьте хотя бы один товар, чтобы оформить заказ.</p>
               <Link href="/" className="mt-6 inline-block rounded-full bg-cyan-500 px-5 py-3 font-medium text-slate-950">
@@ -615,7 +682,7 @@ export function Storefront({ mode = "catalog" }: { mode?: "catalog" | "cart" | "
                 ))}
               </div>
 
-              <aside className="rounded-2xl border border-cyan-500/20 bg-slate-900 p-6">
+              <aside className="cart-summary rounded-2xl border border-cyan-500/20 p-6">
                 <p className="text-sm uppercase tracking-[0.2em] text-cyan-300">Итого</p>
                 <div className="mt-6 space-y-3 text-sm text-slate-300">
                   <div className="flex justify-between"><span>Товаров</span><span>{cart.reduce((sum, item) => sum + item.quantity, 0)}</span></div>

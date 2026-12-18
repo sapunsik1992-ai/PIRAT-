@@ -14,6 +14,7 @@ services:
     command: >-
       sh -c "python manage.py migrate &&
              python manage.py load_demo_catalog &&
+             python manage.py seed_demo_accounts &&
              python manage.py runserver 0.0.0.0:8000"
 
   frontend:

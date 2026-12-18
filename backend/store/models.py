@@ -36,6 +36,8 @@ class User(AbstractUser):
 
     username = None
     email = models.EmailField("Электронная почта", unique=True)
+    company = models.CharField("Компания", max_length=100, blank=True)
+    position = models.CharField("Должность", max_length=100, blank=True)
     user_type = models.CharField(
         "Тип пользователя", max_length=5, choices=UserType.choices, default=UserType.BUYER
     )

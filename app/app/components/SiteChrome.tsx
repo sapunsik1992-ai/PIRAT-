@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
@@ -106,13 +107,18 @@ export function SiteHeader() {
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-white/10 bg-slate-950/95 backdrop-blur">
+    <header className="site-header sticky top-0 z-30 border-b border-white/10 backdrop-blur">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
-        <Link href="/" className="min-w-0">
-          <span className="block text-xs uppercase tracking-[0.3em] text-cyan-300">
-            Pirat
-          </span>
-          <span className="block text-lg font-semibold text-white">
+        <Link href="/" className="flex min-w-0 items-center gap-3">
+          <Image
+            src="/assets/pirat-logo.jpg"
+            alt="Pirat"
+            width={112}
+            height={63}
+            priority
+            className="h-14 w-24 shrink-0 rounded-lg object-contain sm:h-16 sm:w-28"
+          />
+          <span className="max-w-52 text-sm font-semibold leading-5 text-white sm:text-base">
             Цифровые подписки и аккаунты
           </span>
         </Link>

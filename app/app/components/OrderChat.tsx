@@ -104,7 +104,7 @@ export function OrderChat() {
   return (
     <main className="flex-1 bg-slate-950 px-4 py-12 text-white sm:px-6 lg:px-8">
       <div className="mx-auto max-w-3xl">
-        <header className="mb-6 flex items-center justify-between gap-4">
+        <header className="chat-hero mb-6 flex items-center justify-between gap-4 rounded-3xl border border-cyan-400/20 p-5 sm:p-6">
           <div>
             <p className="text-xs uppercase tracking-[0.25em] text-cyan-300">
               Заказ #{orderId}

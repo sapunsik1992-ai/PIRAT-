@@ -1,4 +1,5 @@
 from io import BytesIO, StringIO, TextIOWrapper
+from unittest.mock import patch
 
 from django.conf import settings
 from django.core.management import call_command
@@ -96,6 +97,37 @@ class StoreApiTests(TestCase):
         self.assertEqual(ProductInfo.objects.filter(shop=shop).count(), 5)
         self.assertEqual(User.objects.count(), user_count)
 
+    def test_demo_account_command_creates_and_resets_public_test_accounts(self):
+        call_command("seed_demo_accounts", stdout=StringIO())
+        self.assertEqual(
+            User.objects.filter(
+                email__in=(
+                    "buyer-demo@example.test",
+                    "buyer-two@example.test",
+                    "admin@example.com",
+                )
+            ).count(),
+            3,
+        )
+
+        for email in ("buyer-demo@example.test", "buyer-two@example.test"):
+            buyer = User.objects.get(email=email)
+            self.assertTrue(buyer.check_password("DemoBuyer123!"))
+            self.assertTrue(buyer.is_active)
+            self.assertFalse(buyer.is_staff)
+            self.assertFalse(buyer.is_superuser)
+
+        admin = User.objects.get(email="admin@example.com")
+        self.assertTrue(admin.check_password("Admin"))
+        self.assertTrue(admin.is_staff)
+        self.assertTrue(admin.is_superuser)
+
+        admin.set_password("temporary-password")
+        admin.save(update_fields=["password"])
+        call_command("seed_demo_accounts", stdout=StringIO())
+        admin.refresh_from_db()
+        self.assertTrue(admin.check_password("Admin"))
+
     def test_registration_requires_email_confirmation_before_login(self):
         response = self.client.post(
             "/api/auth/register/",
@@ -123,6 +155,128 @@ class StoreApiTests(TestCase):
         )
         self.assertEqual(confirmed.status_code, 200)
         self.assertTrue(confirmed.data["token"])
+
+    def test_netology_legacy_auth_and_profile_contract(self):
+        registered = self.client.post(
+            "/api/v1/user/register",
+            {
+                "email": "legacy@example.com",
+                "password": "StrongPassword123",
+                "first_name": "Анна",
+                "last_name": "Петрова",
+                "company": "Учебная компания",
+                "position": "Покупатель",
+            },
+            format="multipart",
+        )
+        self.assertEqual(registered.status_code, 201)
+        self.assertEqual(registered.data, {"Status": True})
+        key = mail.outbox[-1].body.rsplit(" ", 1)[-1]
+
+        confirmed = self.client.post(
+            "/api/v1/user/register/confirm",
+            {"email": "legacy@example.com", "token": key},
+            format="multipart",
+        )
+        self.assertEqual(confirmed.status_code, 200)
+        self.assertEqual(confirmed.data, {"Status": True})
+
+        login = self.client.post(
+            "/api/v1/user/login",
+            {"email": "legacy@example.com", "password": "StrongPassword123"},
+            format="multipart",
+        )
+        self.assertEqual(login.status_code, 200)
+        self.assertTrue(login.data["Token"])
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {login.data['Token']}")
+        profile = self.client.get("/api/v1/user/details")
+        self.assertEqual(profile.status_code, 200)
+        self.assertEqual(profile.data["company"], "Учебная компания")
+        self.assertEqual(profile.data["position"], "Покупатель")
+
+    def test_netology_legacy_contact_and_basket_contract(self):
+        self.client.force_authenticate(self.buyer)
+        contact_data = {
+            "first_name": "Иван",
+            "last_name": "Иванов",
+            "phone": "+79990000000",
+            "city": "Москва",
+            "street": "Учебная",
+            "house": "2",
+        }
+        created_contact = self.client.post(
+            "/api/v1/user/contact", contact_data, format="multipart"
+        )
+        self.assertEqual(created_contact.status_code, 201)
+        self.assertEqual(self.client.get("/api/v1/user/contact").status_code, 200)
+
+        category = Category.objects.create(name="Legacy")
+        product = Product.objects.create(name="Учебный товар", category=category)
+        offer = ProductInfo.objects.create(
+            product=product,
+            shop=self.shop,
+            external_id="legacy-1",
+            quantity=2,
+            price=100,
+            price_rrc=120,
+        )
+        added = self.client.post(
+            "/api/v1/basket",
+            {"items": '[{"id": %s, "quantity": 1}]' % offer.pk},
+            format="multipart",
+        )
+        self.assertEqual(added.status_code, 200)
+        basket = Order.objects.get(user=self.buyer, state=Order.State.BASKET)
+        item = basket.items.get()
+        self.assertEqual(item.product_info_id, offer.pk)
+        removed = self.client.delete(
+            "/api/v1/basket", {"items": str(item.pk)}, format="multipart"
+        )
+        self.assertEqual(removed.status_code, 200)
+        self.assertFalse(basket.items.exists())
+
+    def test_netology_legacy_supplier_state_and_order_route(self):
+        self.client.force_authenticate(self.shop_user)
+        changed = self.client.post(
+            "/api/v1/partner/state", {"state": "false"}, format="multipart"
+        )
+        self.assertEqual(changed.status_code, 200)
+        self.shop.refresh_from_db()
+        self.assertFalse(self.shop.accepts_orders)
+
+        self.client.force_authenticate(self.buyer)
+        self.assertEqual(self.client.get("/api/v1/order").status_code, 200)
+
+    def test_netology_legacy_partner_import_accepts_price_url(self):
+        self.client.force_authenticate(self.shop_user)
+        contents = b"""shop: Source shop
+categories:
+  - id: 1
+    name: Accessories
+goods:
+  - id: 10
+    category: 1
+    model: sample/model
+    name: Sample item
+    price: 10
+    price_rrc: 12
+    quantity: 3
+    parameters:
+      Color: Blue
+"""
+        file = SimpleUploadedFile("shop1.yaml", contents, "text/yaml")
+        url = "https://raw.githubusercontent.com/netology-code/python-final-diplom/master/data/shop1.yaml"
+        with patch(
+            "store.views.SupplierImportView._download_price_list", return_value=file
+        ) as download:
+            response = self.client.post(
+                "/api/v1/partner/update", {"url": url}, format="multipart"
+            )
+        self.assertEqual(response.status_code, 200)
+        download.assert_called_once_with(url)
+        self.assertTrue(
+            ProductInfo.objects.filter(shop=self.shop, external_id="10").exists()
+        )
 
     def test_development_email_backend_prints_unicode_body_readably(self):
         output = StringIO()
