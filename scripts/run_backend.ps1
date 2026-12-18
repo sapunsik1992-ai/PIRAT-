@@ -13,6 +13,11 @@ $env:DJANGO_SECRET_KEY = "local-development-only"
 $env:DJANGO_ALLOWED_HOSTS = "localhost,127.0.0.1,testserver"
 
 Set-Location $backendRoot
+Write-Host ""
+Write-Host "Локальный демонстрационный сервер PIRAT запущен."
+Write-Host "Письма регистрации, восстановления пароля и заказов, включая коды, выводятся в это окно."
+Write-Host "Реальные письма не отправляются. Не закрывайте это окно во время проверки."
+Write-Host ""
 & $python manage.py runserver 127.0.0.1:8000
 if ($LASTEXITCODE -ne 0) {
     throw "Django stopped with exit code $LASTEXITCODE."

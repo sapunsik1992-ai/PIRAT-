@@ -5,6 +5,12 @@ $backendRoot = Join-Path $projectRoot "backend"
 $appRoot = Join-Path $projectRoot "app"
 $venvPython = Join-Path $backendRoot ".venv\Scripts\python.exe"
 
+try {
+    & (Join-Path $PSScriptRoot "scripts\create_launcher_shortcut.ps1")
+} catch {
+    Write-Warning "Could not create the desktop shortcut: $($_.Exception.Message)"
+}
+
 function Refresh-ProcessPath {
     $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
