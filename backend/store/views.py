@@ -1,13 +1,14 @@
 import json
 import secrets
 from collections import defaultdict
+from functools import partial
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.hashers import check_password, make_password
-from django.conf import settings
 from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Prefetch, Q
@@ -35,8 +36,8 @@ from .serializers import (
     ConfirmOrderSerializer,
     ContactSerializer,
     CreateOrderMessageSerializer,
-    OrderSerializer,
     OrderMessageSerializer,
+    OrderSerializer,
     OrderStateSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
@@ -58,6 +59,10 @@ def _basket_for(user):
     return basket
 
 
+def _send_mail_on_commit(subject, message, recipient_list):
+    transaction.on_commit(partial(send_mail, subject, message, None, recipient_list))
+
+
 def _configured_purchase_option(offer, code):
     if not isinstance(offer.purchase_options, list):
         return None
@@ -68,8 +73,7 @@ def _configured_purchase_option(offer, code):
             if isinstance(option, dict)
             and option.get("code") == code
             and isinstance(option.get("label"), str)
-            and option.get("fulfillment_type")
-            in ProductInfo.FulfillmentType.values
+            and option.get("fulfillment_type") in ProductInfo.FulfillmentType.values
         ),
         None,
     )
@@ -86,7 +90,8 @@ class RegisterView(generics.CreateAPIView):
         confirmation = EmailConfirmation.objects.create(user=user)
         send_mail(
             "Подтверждение регистрации",
-            f"Для подтверждения регистрации отправьте POST-запрос на /api/auth/confirm/ "
+            "Для подтверждения регистрации отправьте POST-запрос "
+            "на /api/auth/confirm/ "
             f"с ключом: {confirmation.key}",
             None,
             [user.email],
@@ -154,9 +159,7 @@ class LegacyUserDetailsView(APIView):
                 "email": user.email,
                 "company": user.company,
                 "position": user.position,
-                "contacts": ContactSerializer(
-                    user.contacts.all(), many=True
-                ).data,
+                "contacts": ContactSerializer(user.contacts.all(), many=True).data,
             }
         )
 
@@ -181,7 +184,10 @@ class LegacyCategoryListView(APIView):
         from .models import Category
 
         return Response(
-            [{"id": row.pk, "name": row.name} for row in Category.objects.order_by("name")]
+            [
+                {"id": row.pk, "name": row.name}
+                for row in Category.objects.order_by("name")
+            ]
         )
 
 
@@ -297,11 +303,13 @@ class ProductListView(generics.ListAPIView):
     permission_classes = [permissions.AllowAny]
 
     def get_queryset(self):
-        queryset = ProductInfo.objects.filter(
-            (Q(quantity__gt=0) | Q(coming_soon=True)),
-            shop__accepts_orders=True,
-        ).select_related("product", "product__category", "shop").prefetch_related(
-            "parameters__parameter"
+        queryset = (
+            ProductInfo.objects.filter(
+                (Q(quantity__gt=0) | Q(coming_soon=True)),
+                shop__accepts_orders=True,
+            )
+            .select_related("product", "product__category", "shop")
+            .prefetch_related("parameters__parameter")
         )
         search = self.request.query_params.get("search")
         category = self.request.query_params.get("category")
@@ -346,24 +354,22 @@ class BasketItemView(APIView):
             pk=serializer.validated_data["product_info_id"],
         )
         if not offer.shop.accepts_orders:
-            return Response({"detail": "Магазин временно не принимает заказы."}, status=409)
+            return Response(
+                {"detail": "Магазин временно не принимает заказы."}, status=409
+            )
         if offer.coming_soon:
             return Response(
                 {"detail": "Товар скоро появится и пока недоступен для заказа."},
                 status=status.HTTP_409_CONFLICT,
             )
-        purchase_option_code = serializer.validated_data.get(
-            "purchase_option_code", ""
-        )
+        purchase_option_code = serializer.validated_data.get("purchase_option_code", "")
         purchase_option = None
         if offer.purchase_options:
             if not purchase_option_code:
                 return Response(
                     {"purchase_option_code": "Выберите вариант покупки."}, status=400
                 )
-            purchase_option = _configured_purchase_option(
-                offer, purchase_option_code
-            )
+            purchase_option = _configured_purchase_option(offer, purchase_option_code)
             if purchase_option is None:
                 return Response(
                     {"purchase_option_code": "Выбранный вариант недоступен."},
@@ -399,7 +405,10 @@ class BasketItemView(APIView):
         serializer = BasketQuantitySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         item = get_object_or_404(
-            OrderItem, pk=item_id, order__user=request.user, order__state=Order.State.BASKET
+            OrderItem,
+            pk=item_id,
+            order__user=request.user,
+            order__state=Order.State.BASKET,
         )
         if item.product_info.coming_soon:
             return Response(
@@ -412,7 +421,10 @@ class BasketItemView(APIView):
 
     def delete(self, request, item_id):
         item = get_object_or_404(
-            OrderItem, pk=item_id, order__user=request.user, order__state=Order.State.BASKET
+            OrderItem,
+            pk=item_id,
+            order__user=request.user,
+            order__state=Order.State.BASKET,
         )
         basket = item.order
         item.delete()
@@ -450,9 +462,11 @@ class ConfirmOrderView(APIView):
             "contact_id", serializer.validated_data.get("contact")
         )
         if legacy_basket_id is not None:
-            basket_id = Order.objects.filter(
-                user=request.user, state=Order.State.BASKET
-            ).values_list("pk", flat=True).first()
+            basket_id = (
+                Order.objects.filter(user=request.user, state=Order.State.BASKET)
+                .values_list("pk", flat=True)
+                .first()
+            )
             if basket_id != legacy_basket_id:
                 return Response({"detail": "Корзина не найдена."}, status=404)
         contact = (
@@ -462,7 +476,12 @@ class ConfirmOrderView(APIView):
         )
         basket = get_object_or_404(
             Order.objects.select_for_update().prefetch_related(
-                Prefetch("items", queryset=OrderItem.objects.select_related("product_info__shop", "product_info__product"))
+                Prefetch(
+                    "items",
+                    queryset=OrderItem.objects.select_related(
+                        "product_info__shop", "product_info__product"
+                    ),
+                )
             ),
             user=request.user,
             state=Order.State.BASKET,
@@ -492,7 +511,8 @@ class ConfirmOrderView(APIView):
                     {
                         "detail": (
                             f"Выбранный вариант товара «{offer.product.name}» "
-                            "больше недоступен. Удалите его из корзины и выберите снова."
+                            "больше недоступен. Удалите его из корзины "
+                            "и выберите снова."
                         )
                     },
                     status=409,
@@ -508,16 +528,24 @@ class ConfirmOrderView(APIView):
                     status=409,
                 )
         for item in items:
-            # Блокируем предложение до проверки остатка и уменьшаем его в одной транзакции.
+            # Блокируем предложение при проверке остатков и их обновлении.
             offer = ProductInfo.objects.select_for_update().get(pk=item.product_info_id)
             if not offer.shop.accepts_orders:
                 return Response(
-                    {"detail": f"Магазин «{offer.shop.name}» временно не принимает заказы."},
+                    {
+                        "detail": (
+                            f"Магазин «{offer.shop.name}» временно не принимает заказы."
+                        )
+                    },
                     status=409,
                 )
             if item.quantity > offer.quantity:
                 return Response(
-                    {"detail": f"Недостаточно товара «{offer.product.name}» на складе."},
+                    {
+                        "detail": (
+                            f"Недостаточно товара «{offer.product.name}» на складе."
+                        )
+                    },
                     status=409,
                 )
             offer.quantity -= item.quantity
@@ -544,22 +572,33 @@ class ConfirmOrderView(APIView):
         for shop, shop_items in supplier_items.items():
             if shop.user and shop.user.email:
                 lines = "\n".join(
-                    f"{item.product_info.product.name}"
-                    f"{' — ' + item.purchase_option_label if item.purchase_option_label else ''}: "
-                    f"{item.quantity} шт."
+                    (
+                        f"{item.product_info.product.name}"
+                        + (
+                            f" — {item.purchase_option_label}"
+                            if item.purchase_option_label
+                            else ""
+                        )
+                        + f": {item.quantity} шт."
+                    )
                     for item in shop_items
                 )
-                send_mail(
+                _send_mail_on_commit(
                     f"Накладная по заказу #{basket.pk}",
                     f"Покупатель: {request.user.email}\n{lines}",
-                    None,
                     [shop.user.email],
                 )
         invoice_lines = "\n".join(
-            f"{item.product_info.product.name}"
-            f"{' (' + item.purchase_option_label + ')' if item.purchase_option_label else ''}"
-            f" — {item.product_info.shop.name}: "
-            f"{item.quantity} шт. × {item.product_info.price} руб."
+            (
+                f"{item.product_info.product.name}"
+                + (
+                    f" ({item.purchase_option_label})"
+                    if item.purchase_option_label
+                    else ""
+                )
+                + f" — {item.product_info.shop.name}: "
+                + f"{item.quantity} шт. × {item.product_info.price} руб."
+            )
             for item in items
         )
         contact_details = (
@@ -583,15 +622,14 @@ class ConfirmOrderView(APIView):
                 guidance = "продавец сообщит дальнейшие шаги в чате"
             chat_delivery_guidance.append(f"{product_name}: {guidance}.")
         chat_delivery_text = "\n".join(chat_delivery_guidance)
-        send_mail(
+        _send_mail_on_commit(
             f"Накладная по заказу #{basket.pk}",
             f"Покупатель: {request.user.email}\n"
             f"{contact_details}\n"
             f"{invoice_lines}\nИтого: {basket.total} руб.",
-            None,
             [settings.ORDER_ADMIN_EMAIL],
         )
-        send_mail(
+        _send_mail_on_commit(
             f"Заказ #{basket.pk} принят",
             f"Вы оформили заказ #{basket.pk}.\n"
             f"Товары:\n{invoice_lines}\n"
@@ -606,7 +644,6 @@ class ConfirmOrderView(APIView):
             "согласно шагам выше.\n\n"
             "Не отправляйте в чате пароли, коды входа или 2FA, ключи сессии/API "
             "и платёжные данные.",
-            None,
             [request.user.email],
         )
         return Response(OrderSerializer(basket).data, status=201)
@@ -633,12 +670,15 @@ class LegacyOrderView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        orders = Order.objects.filter(user=request.user).exclude(
-            state=Order.State.BASKET
-        ).select_related("contact").prefetch_related(
-            "items__product_info__product__category",
-            "items__product_info__shop",
-            "items__product_info__parameters__parameter",
+        orders = (
+            Order.objects.filter(user=request.user)
+            .exclude(state=Order.State.BASKET)
+            .select_related("contact")
+            .prefetch_related(
+                "items__product_info__product__category",
+                "items__product_info__shop",
+                "items__product_info__parameters__parameter",
+            )
         )
         return Response(OrderSerializer(orders, many=True).data)
 
@@ -656,10 +696,14 @@ class LegacyBasketView(APIView):
     def post(self, request):
         rows = self._items(request.data.get("items"))
         if rows is None:
-            return Response({"Status": False, "Errors": "Неверный формат items."}, status=400)
+            return Response(
+                {"Status": False, "Errors": "Неверный формат items."}, status=400
+            )
         basket = _basket_for(request.user)
         for row in rows:
-            product_info_id = row.get("product_info_id", row.get("product_info", row.get("id")))
+            product_info_id = row.get(
+                "product_info_id", row.get("product_info", row.get("id"))
+            )
             item_data = {
                 "product_info_id": product_info_id,
                 "quantity": row.get("quantity", 1),
@@ -670,13 +714,24 @@ class LegacyBasketView(APIView):
             serializer = BasketItemSerializer(data=item_data)
             serializer.is_valid(raise_exception=True)
             values = serializer.validated_data
-            offer = get_object_or_404(ProductInfo.objects.select_related("shop"), pk=values["product_info_id"])
+            offer = get_object_or_404(
+                ProductInfo.objects.select_related("shop"), pk=values["product_info_id"]
+            )
             if not offer.shop.accepts_orders or offer.coming_soon:
-                return Response({"Status": False, "Errors": "Товар сейчас недоступен."}, status=409)
+                return Response(
+                    {"Status": False, "Errors": "Товар сейчас недоступен."}, status=409
+                )
             option_code = values.get("purchase_option_code", "")
-            option = _configured_purchase_option(offer, option_code) if option_code else None
-            if (offer.purchase_options and option is None) or (not offer.purchase_options and option_code):
-                return Response({"Status": False, "Errors": "Выбранный вариант недоступен."}, status=400)
+            option = (
+                _configured_purchase_option(offer, option_code) if option_code else None
+            )
+            if (offer.purchase_options and option is None) or (
+                not offer.purchase_options and option_code
+            ):
+                return Response(
+                    {"Status": False, "Errors": "Выбранный вариант недоступен."},
+                    status=400,
+                )
             item, created = OrderItem.objects.get_or_create(
                 order=basket,
                 product_info=offer,
@@ -695,15 +750,21 @@ class LegacyBasketView(APIView):
     def put(self, request):
         rows = self._items(request.data.get("items"))
         if rows is None:
-            return Response({"Status": False, "Errors": "Неверный формат items."}, status=400)
+            return Response(
+                {"Status": False, "Errors": "Неверный формат items."}, status=400
+            )
         basket = _basket_for(request.user)
         for row in rows:
             item_id = row.get("id")
-            serializer = BasketQuantitySerializer(data={"quantity": row.get("quantity")})
+            serializer = BasketQuantitySerializer(
+                data={"quantity": row.get("quantity")}
+            )
             serializer.is_valid(raise_exception=True)
             item = get_object_or_404(OrderItem, pk=item_id, order=basket)
             if item.product_info.coming_soon:
-                return Response({"Status": False, "Errors": "Товар сейчас недоступен."}, status=409)
+                return Response(
+                    {"Status": False, "Errors": "Товар сейчас недоступен."}, status=409
+                )
             item.quantity = serializer.validated_data["quantity"]
             item.save(update_fields=["quantity"])
         return Response({"Status": True, "basket": OrderSerializer(basket).data})
@@ -717,7 +778,9 @@ class LegacyBasketView(APIView):
         else:
             item_ids = []
         basket = _basket_for(request.user)
-        deleted_count, _ = OrderItem.objects.filter(order=basket, pk__in=item_ids).delete()
+        deleted_count, _ = OrderItem.objects.filter(
+            order=basket, pk__in=item_ids
+        ).delete()
         return Response({"Status": True, "Удалено объектов": deleted_count})
 
     @staticmethod
@@ -727,7 +790,9 @@ class LegacyBasketView(APIView):
                 value = json.loads(value)
             except json.JSONDecodeError:
                 return None
-        if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
+        if not isinstance(value, list) or not all(
+            isinstance(row, dict) for row in value
+        ):
             return None
         return value
 
@@ -737,12 +802,15 @@ class OrderDetailView(generics.RetrieveAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        return Order.objects.filter(user=self.request.user).exclude(
-            state=Order.State.BASKET
-        ).select_related("contact").prefetch_related(
-            "items__product_info__product__category",
-            "items__product_info__shop",
-            "items__product_info__parameters__parameter",
+        return (
+            Order.objects.filter(user=self.request.user)
+            .exclude(state=Order.State.BASKET)
+            .select_related("contact")
+            .prefetch_related(
+                "items__product_info__product__category",
+                "items__product_info__shop",
+                "items__product_info__parameters__parameter",
+            )
         )
 
 
@@ -774,10 +842,7 @@ class OrderMessagesView(APIView):
     def post(self, request, order_id, shop_id):
         order = self._order_for_participant(request, order_id, shop_id)
         if (
-            (
-                request.user.user_type == User.UserType.SHOP
-                or request.user.is_staff
-            )
+            (request.user.user_type == User.UserType.SHOP or request.user.is_staff)
             and order.verification_code_hash
             and order.verification_code_verified_at is None
         ):
@@ -912,7 +977,9 @@ class LegacySupplierStatusView(SupplierStatusView):
         elif isinstance(value, str) and value.lower() in {"false", "0", "off", "no"}:
             accepts_orders = False
         else:
-            return Response({"detail": "Передайте state как true или false."}, status=400)
+            return Response(
+                {"detail": "Передайте state как true или false."}, status=400
+            )
         shop.accepts_orders = accepts_orders
         shop.save(update_fields=["accepts_orders"])
         return Response({"Status": True})
@@ -981,9 +1048,7 @@ class SupplierOrderListView(APIView):
         elif request.user.user_type == User.UserType.SHOP:
             shop = getattr(request.user, "shop", None)
             if shop is None:
-                return Response(
-                    {"detail": "Профиль поставщика не найден."}, status=403
-                )
+                return Response({"detail": "Профиль поставщика не найден."}, status=403)
             shops = [shop]
         else:
             return Response({"detail": "Только для поставщиков."}, status=403)

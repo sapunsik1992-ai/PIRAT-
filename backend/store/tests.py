@@ -1,16 +1,16 @@
 from io import BytesIO, StringIO, TextIOWrapper
 from unittest.mock import patch
 
+from config.email_backend import ReadableConsoleEmailBackend
 from django.conf import settings
-from django.core.management import call_command
-from django.core.mail import EmailMessage
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.mail import EmailMessage
+from django.core.management import call_command
 from django.test import TestCase
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
-from config.email_backend import ReadableConsoleEmailBackend
 from .models import (
     Category,
     Contact,
@@ -38,6 +38,12 @@ class StoreApiTests(TestCase):
             is_active=True,
         )
         self.shop = Shop.objects.create(name="Магазин", user=self.shop_user)
+
+    def confirm_order(self, payload=None, client=None):
+        with self.captureOnCommitCallbacks(execute=True):
+            return (client or self.client).post(
+                "/api/orders/confirm/", payload or {}, format="json"
+            )
 
     def test_private_api_endpoints_require_authentication(self):
         for path in (
@@ -150,9 +156,7 @@ class StoreApiTests(TestCase):
             400,
         )
         key = mail.outbox[0].body.rsplit(" ", 1)[-1]
-        confirmed = self.client.post(
-            "/api/auth/confirm/", {"key": key}, format="json"
-        )
+        confirmed = self.client.post("/api/auth/confirm/", {"key": key}, format="json")
         self.assertEqual(confirmed.status_code, 200)
         self.assertTrue(confirmed.data["token"])
 
@@ -290,7 +294,9 @@ goods:
                 )
             ]
         )
-        self.assertIn("Для продолжения используйте ключ: test-key-123", output.getvalue())
+        self.assertIn(
+            "Для продолжения используйте ключ: test-key-123", output.getvalue()
+        )
 
     def test_development_email_backend_handles_windows_console_encoding(self):
         output = BytesIO()
@@ -369,7 +375,9 @@ goods:
         )
         self.assertEqual(response.status_code, 200)
         offer = ProductInfo.objects.get(shop=self.shop, external_id="10")
-        self.assertEqual(offer.parameters.get(parameter__name="period").value, "1 month")
+        self.assertEqual(
+            offer.parameters.get(parameter__name="period").value, "1 month"
+        )
         self.assertEqual(
             offer.purchase_options,
             [
@@ -445,9 +453,7 @@ goods:
 
         basket = Order.objects.create(user=self.buyer, state=Order.State.BASKET)
         OrderItem.objects.create(order=basket, product_info=offer, quantity=1)
-        cannot_confirm = self.client.post(
-            "/api/orders/confirm/", {}, format="json"
-        )
+        cannot_confirm = self.confirm_order()
         self.assertEqual(cannot_confirm.status_code, 409)
         offer.refresh_from_db()
         self.assertEqual(offer.quantity, 0)
@@ -487,9 +493,7 @@ goods:
             ).status_code,
             201,
         )
-        confirmation = self.client.post(
-            "/api/orders/confirm/", {}, format="json"
-        )
+        confirmation = self.confirm_order()
         self.assertEqual(confirmation.status_code, 201)
         self.assertEqual(confirmation.data["items"][0]["shop_id"], self.shop.pk)
         order = Order.objects.get(user=self.buyer)
@@ -507,10 +511,38 @@ goods:
         self.assertEqual(supplier_orders.data[0]["shop_id"], self.shop.pk)
         self.assertEqual(supplier_orders.data[0]["items"][0]["product"], "Plan")
 
+    def test_email_failure_does_not_undo_confirmed_order(self):
+        category = Category.objects.create(name="Цифровые товары")
+        product = Product.objects.create(name="План", category=category)
+        offer = ProductInfo.objects.create(
+            product=product,
+            shop=self.shop,
+            external_id="email-failure",
+            quantity=1,
+            price=100,
+            price_rrc=120,
+        )
+        order = Order.objects.create(user=self.buyer, state=Order.State.BASKET)
+        OrderItem.objects.create(order=order, product_info=offer, quantity=1)
+        self.client.force_authenticate(self.buyer)
+
+        with patch("store.views.send_mail", side_effect=RuntimeError("SMTP timeout")):
+            with self.assertRaisesRegex(RuntimeError, "SMTP timeout"):
+                self.confirm_order()
+
+        order.refresh_from_db()
+        offer.refresh_from_db()
+        self.assertEqual(order.state, Order.State.NEW)
+        self.assertEqual(offer.quantity, 0)
+
     def test_diploma_order_flow_with_multiple_shops_contact_and_emails(self):
         category = Category.objects.create(name="Товары для дипломного сценария")
-        first_product = Product.objects.create(name="Товар первого магазина", category=category)
-        second_product = Product.objects.create(name="Товар второго магазина", category=category)
+        first_product = Product.objects.create(
+            name="Товар первого магазина", category=category
+        )
+        second_product = Product.objects.create(
+            name="Товар второго магазина", category=category
+        )
         first_offer = ProductInfo.objects.create(
             product=first_product,
             shop=self.shop,
@@ -543,9 +575,7 @@ goods:
             format="json",
         )
         self.assertEqual(login.status_code, 200)
-        buyer_client.credentials(
-            HTTP_AUTHORIZATION=f"Token {login.data['token']}"
-        )
+        buyer_client.credentials(HTTP_AUTHORIZATION=f"Token {login.data['token']}")
 
         catalog = buyer_client.get("/api/products/")
         self.assertEqual(catalog.status_code, 200)
@@ -599,9 +629,7 @@ goods:
             item for item in basket.data["items"] if item["shop_id"] == second_shop.pk
         )
         self.assertEqual(
-            buyer_client.delete(
-                f"/api/basket/items/{removed_item['id']}/"
-            ).status_code,
+            buyer_client.delete(f"/api/basket/items/{removed_item['id']}/").status_code,
             200,
         )
         self.assertEqual(
@@ -616,9 +644,7 @@ goods:
         first_supplier_client = APIClient()
         first_supplier_client.force_authenticate(self.shop_user)
         self.assertTrue(
-            first_supplier_client.get("/api/supplier/status/").data[
-                "accepts_orders"
-            ]
+            first_supplier_client.get("/api/supplier/status/").data["accepts_orders"]
         )
         self.assertEqual(
             first_supplier_client.patch(
@@ -628,8 +654,8 @@ goods:
             ).status_code,
             200,
         )
-        paused_order = buyer_client.post(
-            "/api/orders/confirm/", {"contact_id": contact_id}, format="json"
+        paused_order = self.confirm_order(
+            {"contact_id": contact_id}, client=buyer_client
         )
         self.assertEqual(paused_order.status_code, 409)
         self.assertEqual(
@@ -641,8 +667,8 @@ goods:
             200,
         )
 
-        confirmation = buyer_client.post(
-            "/api/orders/confirm/", {"contact_id": contact_id}, format="json"
+        confirmation = self.confirm_order(
+            {"contact_id": contact_id}, client=buyer_client
         )
         self.assertEqual(confirmation.status_code, 201)
         order_id = confirmation.data["id"]
@@ -653,9 +679,7 @@ goods:
         self.assertEqual(confirmation.data["contact"]["city"], "Москва")
         self.assertEqual(len(mail.outbox), 4)
         buyer_email = next(
-            message
-            for message in mail.outbox
-            if message.to == [self.buyer.email]
+            message for message in mail.outbox if message.to == [self.buyer.email]
         )
         self.assertEqual(buyer_email.subject, f"Заказ #{order_id} принят")
         self.assertTrue(
@@ -739,7 +763,7 @@ goods:
         OrderItem.objects.create(order=order, product_info=offer, quantity=1)
         self.client.force_authenticate(self.buyer)
 
-        confirmation = self.client.post("/api/orders/confirm/", {}, format="json")
+        confirmation = self.confirm_order()
         self.assertEqual(confirmation.status_code, 201)
         order.refresh_from_db()
         buyer_email = mail.outbox[-1]
@@ -751,21 +775,15 @@ goods:
         )[0]
         self.assertRegex(code, r"^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$")
         self.assertTrue(order.verification_code_hash)
-        self.assertNotEqual(
-            order.verification_code_hash, code.replace("-", "")
-        )
+        self.assertNotEqual(order.verification_code_hash, code.replace("-", ""))
 
         chat_path = f"/api/orders/{order.pk}/shops/{self.shop.pk}/messages/"
-        verify_path = (
-            f"/api/orders/{order.pk}/shops/{self.shop.pk}/verify-code/"
-        )
+        verify_path = f"/api/orders/{order.pk}/shops/{self.shop.pk}/verify-code/"
         self.client.force_authenticate(self.shop_user)
         supplier_orders = self.client.get("/api/supplier/orders/")
         self.assertTrue(supplier_orders.data[0]["verification_required"])
         self.assertFalse(supplier_orders.data[0]["verification_code_verified"])
-        self.assertNotIn(
-            "verification_code_hash", supplier_orders.data[0]
-        )
+        self.assertNotIn("verification_code_hash", supplier_orders.data[0])
         self.assertEqual(
             self.client.post(
                 chat_path, {"text": "Здравствуйте."}, format="json"
@@ -775,30 +793,22 @@ goods:
 
         self.client.force_authenticate(self.buyer)
         self.assertEqual(
-            self.client.post(
-                chat_path, {"text": code}, format="json"
-            ).status_code,
+            self.client.post(chat_path, {"text": code}, format="json").status_code,
             201,
         )
         self.assertEqual(
-            self.client.post(
-                verify_path, {"code": code}, format="json"
-            ).status_code,
+            self.client.post(verify_path, {"code": code}, format="json").status_code,
             403,
         )
 
         self.client.force_authenticate(self.shop_user)
         wrong_code = ("A" if code[0] != "A" else "B") + code.replace("-", "")[1:]
-        invalid = self.client.post(
-            verify_path, {"code": wrong_code}, format="json"
-        )
+        invalid = self.client.post(verify_path, {"code": wrong_code}, format="json")
         self.assertEqual(invalid.status_code, 400)
         order.refresh_from_db()
         self.assertEqual(order.verification_code_attempts, 1)
 
-        verified = self.client.post(
-            verify_path, {"code": code}, format="json"
-        )
+        verified = self.client.post(verify_path, {"code": code}, format="json")
         self.assertEqual(verified.status_code, 200)
         self.assertTrue(verified.data["verified"])
         order.refresh_from_db()
@@ -828,11 +838,13 @@ goods:
         OrderItem.objects.create(order=order, product_info=offer, quantity=1)
 
         self.client.force_authenticate(self.buyer)
-        confirmation = self.client.post("/api/orders/confirm/", {}, format="json")
+        confirmation = self.confirm_order()
         self.assertEqual(confirmation.status_code, 201)
-        code = mail.outbox[-1].body.split(
-            "Код подтверждения заказа: ", 1
-        )[1].split("\n", 1)[0]
+        code = (
+            mail.outbox[-1]
+            .body.split("Код подтверждения заказа: ", 1)[1]
+            .split("\n", 1)[0]
+        )
 
         admin = User.objects.create_superuser(
             email="admin@example.com", password="StrongPassword123"
@@ -913,15 +925,13 @@ goods:
         configured_options = offer.purchase_options
         offer.purchase_options = configured_options[:1]
         offer.save(update_fields=["purchase_options"])
-        unavailable_option = self.client.post(
-            "/api/orders/confirm/", {}, format="json"
-        )
+        unavailable_option = self.confirm_order()
         self.assertEqual(unavailable_option.status_code, 409)
         self.assertEqual(ProductInfo.objects.get(pk=offer.pk).quantity, 3)
 
         offer.purchase_options = configured_options
         offer.save(update_fields=["purchase_options"])
-        confirmation = self.client.post("/api/orders/confirm/", {}, format="json")
+        confirmation = self.confirm_order()
         self.assertEqual(confirmation.status_code, 201)
         self.assertIn(
             "вход и действия в аккаунте вы выполняете самостоятельно",
@@ -936,8 +946,7 @@ goods:
         supplier_orders = self.client.get("/api/supplier/orders/")
         self.assertEqual(supplier_orders.status_code, 200)
         supplier_options = [
-            item["purchase_option"]["code"]
-            for item in supplier_orders.data[0]["items"]
+            item["purchase_option"]["code"] for item in supplier_orders.data[0]["items"]
         ]
         self.assertEqual(
             set(supplier_options),
@@ -983,14 +992,10 @@ goods:
             {"product_info_id": offer.id, "quantity": 2},
             format="json",
         )
-        response = self.client.post(
-            "/api/orders/confirm/", {"contact_id": contact.id}, format="json"
-        )
+        response = self.confirm_order({"contact_id": contact.id})
         self.assertEqual(response.status_code, 409)
         self.assertEqual(ProductInfo.objects.get(pk=offer.pk).quantity, 1)
-        self.assertEqual(
-            Order.objects.get(user=self.buyer).state, Order.State.BASKET
-        )
+        self.assertEqual(Order.objects.get(user=self.buyer).state, Order.State.BASKET)
 
     def test_order_chat_is_limited_to_buyer_and_order_shop(self):
         category = Category.objects.create(name="Цифровые товары")
@@ -1020,7 +1025,9 @@ goods:
         self.assertEqual(response.data["sender_id"], self.buyer.pk)
         self.assertTrue(response.data["is_mine"])
         self.assertEqual(OrderMessage.objects.get().shop_id, self.shop.pk)
-        self.assertEqual(self.client.get(chat_path).data[0]["text"], "Помогите с активацией.")
+        self.assertEqual(
+            self.client.get(chat_path).data[0]["text"], "Помогите с активацией."
+        )
 
         self.client.force_authenticate(self.shop_user)
         seller_response = self.client.get(chat_path)
